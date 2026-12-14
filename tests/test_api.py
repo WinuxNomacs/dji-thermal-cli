@@ -233,7 +233,7 @@ def test_missing_path(tmp_path):
 @pytest.mark.flight
 def test_core_measure_matches_process(tmp_path):
     src = _flight()[0]
-    r = core.process_file(src, tmp_path, src.parent, core.MeasurementOverrides(use_rangefinder=True), None, None, None,
+    r = core.process_file(src, tmp_path, src.parent, core.MeasurementOverrides(), None, None, None,
                           (("temp_c", "tiff"),))
     np.testing.assert_array_equal(tifffile.imread(r.outputs[0]), dtc.measure(src).temperature)
 
