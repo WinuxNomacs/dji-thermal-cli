@@ -20,9 +20,9 @@ import numpy as np
 from .. import tsdk
 from ..tsdk import jpeg
 from . import bindings
-from .client import NativeCrash, NativeError, NativeProcess, NativeSdkError, process_for
+from .client import NativeCrash, NativeError, NativeProcess, NativeSdkError, close_under, process_for
 
-__all__ = ["open", "check", "find_library", "NativeRJpeg", "NativeError", "NativeSdkError", "NativeCrash",
+__all__ = ["open", "check", "close", "find_library", "NativeRJpeg", "NativeError", "NativeSdkError", "NativeCrash",
            "NativeProcess", "SDK_VERSION", "SUPPORTED_API_VERSIONS"]
 
 SDK_VERSION = bindings.SDK_VERSION
@@ -50,9 +50,8 @@ def open(data: bytes, sdk_dir: str | os.PathLike, process: NativeProcess | None 
     refuses the file (RJpegError, UnsupportedRJpeg), NativeSdkError if the SDK can't be used,
     NativeCrash if it crashed."""
     process = process or process_for(find_library(sdk_dir))
-    reply = process.request("open", data, doing="dirp_create_from_rjpeg")
+    reply, generation = process.open(data)
     info = _result(reply, None)
-    generation = process.generation
     revision, magic = info["api"]
     if revision not in SUPPORTED_API_VERSIONS:
         process.close_handle(info["id"], generation)
@@ -85,6 +84,13 @@ def check(sdk_dir: str | os.PathLike, samples: list[str | os.PathLike]) -> dict:
                              + (f" ({'; '.join(problems)})" if problems else ""))
     return {"library": str(library), "sdk_version": SDK_VERSION, "api_revisions": sorted(revisions),
             "measured": measured}
+
+
+def close(sdk_dir: str | os.PathLike) -> None:
+    """End the child process this one runs DJI's SDK in sdk_dir in, if any, so that the folder can
+    be replaced or removed (Windows refuses while a process has its library loaded). Files open in
+    it have to be opened again; the next use starts another child. Other processes' are theirs."""
+    close_under(Path(sdk_dir))
 
 
 def _message(func: str, code: int) -> str:
@@ -141,9 +147,8 @@ class NativeRJpeg(tsdk.RJpeg):
             process.close_handle(self._id, self._generation)
 
     def _call(self, func: str, method: str, *args):
-        if self._generation != self._process.generation:
-            raise NativeCrash("DJI's Thermal SDK was restarted (after a crash, or replaced): open the file again")
-        return _result(self._process.request("call", self._id, method, args, doing=func), self)
+        return _result(self._process.request("call", self._id, method, args, doing=func,
+                                             generation=self._generation), self)
 
     def refused_params(self) -> str:
         """Why DJI's SDK refused the parameters last set: those outside the camera's range."""
