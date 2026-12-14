@@ -440,7 +440,7 @@ bit for bit (the test suite checks it on DJI's sample images).
 - **Replacing or removing the SDK's folder on Windows:** the child process keeps it in use;
   `close_sdk(DIR)` ends it (each process that measured with DIR has its own).
 - DJI ships its library for Linux and Windows (x64 and x86), not macOS; `--sdk` is checked on
-  Linux x64. Without `--sdk` the tool still needs no native library.
+  Linux x64 and Windows x64. Without `--sdk` the tool still needs no native library.
 
 ## Usage
 
