@@ -6,6 +6,8 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+## [1.16.0] - 2026-12-13
+
 ### Added
 
 - `close_sdk(folder)`: ends the process DJI's own SDK runs in, so that on Windows its folder can
@@ -290,7 +292,8 @@ First release.
 
 Release candidate of 1.0.0, with the same contents.
 
-[Unreleased]: https://github.com/WinuxNomacs/dji-thermal-cli/compare/v1.15.0...HEAD
+[Unreleased]: https://github.com/WinuxNomacs/dji-thermal-cli/compare/v1.16.0...HEAD
+[1.16.0]: https://github.com/WinuxNomacs/dji-thermal-cli/compare/v1.15.0...v1.16.0
 [1.15.0]: https://github.com/WinuxNomacs/dji-thermal-cli/compare/v1.14.0...v1.15.0
 [1.14.0]: https://github.com/WinuxNomacs/dji-thermal-cli/compare/v1.13.1...v1.14.0
 [1.13.1]: https://github.com/WinuxNomacs/dji-thermal-cli/compare/v1.13.0...v1.13.1

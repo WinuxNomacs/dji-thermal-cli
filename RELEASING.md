@@ -44,9 +44,9 @@ is used once, on TestPyPI and PyPI alike.
 
 1. On a branch: set `version` in `pyproject.toml`, run `uv lock`, and move the
    `[Unreleased]` notes in `CHANGELOG.md` under the new version. Merge to `main`.
-2. Check locally:
+2. Check locally (eventlet, as in WebODM on native Windows, is for `tests/test_native.py`; CI runs without it):
    ```
-   uv run pytest
+   uv run --with eventlet==0.41.3 pytest
    rm -rf dist && uv build --no-sources
    uv run --no-project python scripts/check_dist.py dist
    uvx twine@7.0.0 check --strict dist/*
