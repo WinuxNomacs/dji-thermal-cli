@@ -6,6 +6,20 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `close_sdk(folder)`: ends the process DJI's own SDK runs in, so that on Windows its folder can
+  be replaced or removed (Windows refuses while a program runs from it). The next use starts
+  another.
+
+### Fixed
+
+- With DJI's own SDK (`Settings(sdk=...)`), a program whose threads eventlet has made green, as
+  WebODM's worker on native Windows, stopped for good at the first file measured.
+- With DJI's own SDK in a program of several threads, a call waiting its turn while the SDK's
+  process crashed, or was replaced, could be answered with another file's temperatures, when that
+  file was opened first in the next process. It now raises `NativeCrash` ("open the file again").
+
 ## [1.15.0] - 2026-11-26
 
 ### Changed

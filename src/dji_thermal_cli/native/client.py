@@ -4,18 +4,23 @@ so a crash or a hang in it fails one request, never the caller's process.
 One child per library and per process, started on first use, again after a crash, and again
 when the library file changes (an SDK replaced in place); requests are serialized. A request that
 gets no reply within its timeout kills the child.
+
+The replies are read in a thread of the system's, also where eventlet has put green threads in
+their place (_system), as in WebODM's worker on native Windows: a green thread that reads a pipe
+there holds up every other, the one waiting for the reply with its timeout included.
 """
 
 from __future__ import annotations
 
 import atexit
+import importlib
 import os
-import queue
 import signal
 import subprocess
 import sys
 import tempfile
 import threading
+import time
 from pathlib import Path
 
 from .. import tsdk
@@ -52,6 +57,24 @@ class NativeCrash(NativeError):
 _EOF = object()
 
 
+def _system(name: str):
+    """The standard module threading, queue or subprocess as Python has it: the one eventlet
+    replaced, where it did (eventlet.monkey_patch)."""
+    patcher = sys.modules.get("eventlet.patcher")
+    if patcher is not None and patcher.is_monkey_patched("thread"):
+        return patcher.original(name)
+    return importlib.import_module(name)
+
+
+def _wait(proc, timeout: float) -> int | None:
+    """The child's exit code, or None if it still runs after timeout seconds (its own wait()
+    raises a TimeoutExpired of whichever subprocess module made it)."""
+    deadline = time.monotonic() + timeout
+    while proc.poll() is None and time.monotonic() < deadline:
+        time.sleep(0.01)
+    return proc.poll()
+
+
 class NativeProcess:
     """The child process serving one libdirp."""
 
@@ -63,7 +86,7 @@ class NativeProcess:
         self.start_timeout = start_timeout
         self.generation = 0             # increases with each child: handles of an earlier one are gone
         self._proc: subprocess.Popen | None = None
-        self._replies: queue.Queue = queue.Queue()
+        self._replies = None            # the child's, a queue.Queue
         self._stderr = None
         self._closes: list[int] = []
         self._loaded = None             # the library file the child loaded (see _identity)
@@ -87,20 +110,20 @@ class NativeProcess:
         if os.name != "nt":             # the camera plugins' own dependencies, found by soname
             env["LD_LIBRARY_PATH"] = os.pathsep.join(filter(None, [str(self.library.parent), env.get("LD_LIBRARY_PATH")]))
         self._stderr = tempfile.TemporaryFile()
-        self._replies = queue.Queue()
+        self._replies = _system("queue").Queue()
         self._closes = []
         self._loaded = self._identity()
-        self._proc = subprocess.Popen(self.command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                      stderr=self._stderr, cwd=str(self.library.parent), env=env)
+        self._proc = _system("subprocess").Popen(self.command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                                 stderr=self._stderr, cwd=str(self.library.parent), env=env)
         self.generation += 1
-        threading.Thread(target=self._read, args=(self._proc.stdout, self._replies), daemon=True).start()
+        _system("threading").Thread(target=self._read, args=(self._proc.stdout, self._replies), daemon=True).start()
         first = self._reply(self.start_timeout, "loading the library")
         if first[0] != "ready":
             self._stop()
             raise NativeSdkError(f"DJI's Thermal SDK at {self.library} does not load: {first[1]}")
 
     @staticmethod
-    def _read(stream, replies: queue.Queue) -> None:
+    def _read(stream, replies) -> None:
         try:
             while True:
                 replies.put(read_frame(stream))
@@ -110,7 +133,7 @@ class NativeProcess:
     def _reply(self, timeout: float, doing: str):
         try:
             reply = self._replies.get(timeout=timeout)
-        except queue.Empty:
+        except _system("queue").Empty:
             self._stop()
             raise NativeCrash(f"DJI's Thermal SDK stopped answering ({doing}, {timeout:g} s); its process was stopped") from None
         if reply is _EOF:
@@ -118,10 +141,7 @@ class NativeProcess:
         return reply
 
     def _exit_reason(self) -> str:
-        try:
-            code = self._proc.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            code = None
+        code = _wait(self._proc, 5)
         if code is None:
             why = "its process stopped answering"
         elif code < 0:
@@ -166,19 +186,30 @@ class NativeProcess:
             if self.alive():
                 try:
                     write_frame(self._proc.stdin, ("exit", []))
-                    self._proc.wait(timeout=5)
-                except (OSError, subprocess.TimeoutExpired):
+                    _wait(self._proc, 5)
+                except OSError:
                     pass
             self._stop()
 
+    def close(self) -> None:
+        """End the child, once the request it is answering is done: files opened in it have to be
+        opened again, which starts another."""
+        with self._lock:
+            self.shutdown()
+            self.generation += 1
+
     # --- requests ---------------------------------------------------------------------------
 
-    def request(self, op: str, *args, doing: str | None = None):
+    def request(self, op: str, *args, doing: str | None = None, generation: int | None = None):
         """The child's reply to (op, *args), started first if needed: ("ok", result), ("dirp",
-        function, code) or ("error", type, message). Raises NativeCrash if it crashes or hangs."""
+        function, code) or ("error", type, message). Raises NativeCrash if it crashes or hangs, or
+        if the child of generation (whose handle the request names) is gone: told here, in the
+        request's turn, as the next child gives the same numbers to other files."""
         with self._lock:
             if self.alive() and self._identity() != self._loaded:
                 self.shutdown()                 # the SDK was replaced: load the new one
+            if generation is not None and (generation != self.generation or not self.alive()):
+                raise NativeCrash("DJI's Thermal SDK was restarted (after a crash, or replaced): open the file again")
             if not self.alive():
                 self._start()
             closes, self._closes = self._closes, []
@@ -187,6 +218,11 @@ class NativeProcess:
             except OSError:
                 raise NativeCrash(f"DJI's Thermal SDK crashed ({doing or op}): {self._exit_reason()}") from None
             return self._reply(self.request_timeout, doing or op)
+
+    def open(self, data: bytes):
+        """The child's reply to opening a file, and the child's generation (no other's turn between)."""
+        with self._lock:
+            return self.request("open", data, doing="dirp_create_from_rjpeg"), self.generation
 
     def close_handle(self, hid: int, generation: int) -> None:
         """Close a handle with the next request (handles of an earlier child are already gone)."""
@@ -211,6 +247,17 @@ def process_for(library: Path) -> NativeProcess:
         if library not in _processes:
             _processes[library] = NativeProcess(library)
         return _processes[library]
+
+
+def close_under(folder: Path) -> None:
+    """End this process's children for the libraries in folder."""
+    folder = Path(folder).resolve()
+    with _registry_lock:
+        if _owner != os.getpid():
+            return                      # a forked process's copies: the children are its parent's
+        found = [p for library, p in _processes.items() if folder in library.parents]
+    for p in found:
+        p.close()
 
 
 @atexit.register

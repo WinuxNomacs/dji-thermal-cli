@@ -437,6 +437,8 @@ bit for bit (the test suite checks it on DJI's sample images).
 - **Only SDK v1.8** (API revisions 19 and 20): another version is refused with the version it
   reports, since its data structures may differ. `check_sdk(DIR, samples)` says whether an SDK
   can be used, measuring the samples with it.
+- **Replacing or removing the SDK's folder on Windows:** the child process keeps it in use;
+  `close_sdk(DIR)` ends it (each process that measured with DIR has its own).
 - DJI ships its library for Linux and Windows (x64 and x86), not macOS; `--sdk` is checked on
   Linux x64. Without `--sdk` the tool still needs no native library.
 

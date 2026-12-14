@@ -40,7 +40,7 @@ __all__ = [
     "ListResult", "CheckResult", "Measurement", "ProcessReport", "MosaicReport", "VisualReport",
     "Normalization", "Alignment", "scan", "classify", "describe", "list_dataset", "check", "measure", "process",
     "make_mosaic", "normalization", "FrameModels", "read_frame_models", "rjpeg_copy", "RJpegCopyError",
-    "PALETTES", "palette_index", "palette_luts", "parse_outputs", "check_sdk", "NativeError", "NativeSdkError", "NativeCrash",
+    "PALETTES", "palette_index", "palette_luts", "parse_outputs", "check_sdk", "close_sdk", "NativeError", "NativeSdkError", "NativeCrash",
 ]
 
 FrameModels = _mosaic.FrameModels
@@ -445,6 +445,13 @@ def check_sdk(sdk: str | os.PathLike, samples: Iterable[str | os.PathLike]) -> d
     not loading, no sample measured)."""
     from . import native
     return native.check(_sdk_dir(sdk), [Path(p) for p in samples])
+
+
+def close_sdk(sdk: str | os.PathLike) -> None:
+    """End the process this one runs DJI's SDK in sdk in (see Settings.sdk), if any: on Windows
+    its folder can't be replaced or removed while it runs. The next use starts another."""
+    from . import native
+    native.close(Path(sdk).expanduser())
 
 
 # --- measuring and writing ------------------------------------------------------------------
